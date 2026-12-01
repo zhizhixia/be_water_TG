@@ -195,7 +195,7 @@ def _validate_start(values: dict[str, object]) -> None:
 
 
 class ConfigStore:
-    """单一配置事实来源；版本保护和原子保存避免网页覆盖新配置。"""
+    """读写本机配置；保存前检查页面所用版本，避免覆盖别处刚保存的设置。"""
 
     def __init__(self, paths: Paths) -> None:
         """不在构造时连接外部服务或修改旧配置。"""
@@ -203,7 +203,7 @@ class ConfigStore:
         self.lock = threading.RLock()
 
     def load(self) -> tuple[dict[str, object], str]:
-        """返回完整有效值及不透明版本标记。"""
+        """返回校验后的配置和版本号；已有 JSON 的版本号取自原文件字节。"""
         with self.lock:
             if self.paths.config.exists():
                 raw = self.paths.config.read_bytes()
@@ -218,7 +218,7 @@ class ConfigStore:
             return values, hashlib.sha256(raw).hexdigest()
 
     def public(self) -> dict[str, object]:
-        """脱敏完整配置，不遗漏任何功能开关。"""
+        """返回配置和版本号；密钥置空，另用 `_set` 后缀字段标明是否已设置。"""
         values, revision = self.load()
         for key in SECRETS:
             values[key + "_set"] = bool(values[key])
@@ -226,16 +226,18 @@ class ConfigStore:
         return {"values": values, "revision": revision}
 
     def update(self, patch: dict[str, object], revision: str) -> dict[str, object]:
-        """合并明确字段；缺项保持原值，密钥清除必须显式指定。"""
+        """版本号匹配才保存；未传的字段保留原值，清除密钥用 `clear_secrets`。"""
         with self.lock:
-            values, current = self.load()
-            if revision != current:
+            values, current_revision = self.load()
+            if revision != current_revision:
                 raise DomainError("配置已变化，请重新加载后保存", status=409)
-            unknown = set(patch) - set(DEFAULTS) - {"clear_secrets"}
-            if unknown:
+            unknown_keys = set(patch) - set(DEFAULTS) - {"clear_secrets"}
+            if unknown_keys:
                 raise DomainError("包含未知配置项")
-            clear = patch.get("clear_secrets", [])
-            if not isinstance(clear, list) or any(k not in SECRETS for k in clear):
+            secrets_to_clear = patch.get("clear_secrets", [])
+            if not isinstance(secrets_to_clear, list) or any(
+                k not in SECRETS for k in secrets_to_clear
+            ):
                 raise DomainError("密钥清除请求无效")
             for key, value in patch.items():
                 if key == "clear_secrets":
@@ -243,7 +245,7 @@ class ConfigStore:
                 if key in SECRETS and value == "":
                     continue
                 values[key] = value
-            for key in clear:
+            for key in secrets_to_clear:
                 values[key] = ""
             validate(values)
             self._write(values)

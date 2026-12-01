@@ -1,14 +1,14 @@
 # Be Water TG 新版源码（v2）
 
-新版业务与中文控制台都在本目录；根目录的 `main.py`、`run.bat`、`src/`、`ui/` 属于旧版，不是这里的新入口。
+新版业务代码和中文控制台都在 `rewrite/`。仓库根目录下的 `main.py`、`run.bat`、`src/`、`ui/` 属于旧版。
 
-**首次下载、安装、配置、升级和排障请看[根目录 README](../README.md)。** 本文只面向源码运行、测试和构建。
+这里说明如何从源码运行、测试和构建。**首次下载、安装、配置、升级和排障请看[根目录 README](../README.md)。**
 
 ## 当前状态
 
-- 当前源码用于预发布 `v2.0.0-rc.3`；程序内部版本仍是 `2.0.0`（`bewater/models.py` 的 `VERSION`）。
-- 只做过离线测试、浏览器流程和隔离数据目录下的 Windows EXE 冒烟；真实 Telegram/AI 动作与生产数据迁移尚未验收。
-- 旧版测试会用默认相对路径 `state/be_water.db` 写库。不要在含真实 `.env`、session、数据库的目录运行旧版测试；本机源码目录的旧库已出现保护差异，业务影响尚未只读对账。
+- 这份源码对应预发布 `v2.0.0-rc.3`。程序内部版本仍是 `2.0.0`，见 `bewater/models.py` 的 `VERSION`。
+- 只做过离线测试、浏览器操作流程验证，以及在隔离数据目录下启动 Windows EXE 的冒烟测试。真实 Telegram/AI 动作和生产数据迁移还没验收。
+- 旧版测试会写入默认相对路径 `state/be_water.db`。不要在含真实 `.env`、session 或数据库的目录运行旧版测试。本机源码目录里的旧库在保护检查中已发现差异；还没做只读对账，业务影响不明。
 
 ## 目录
 
@@ -52,13 +52,13 @@ uv sync --project rewrite --all-groups
 uv run --project rewrite --frozen --group runtime python rewrite/main.py
 ```
 
-浏览器打开 `http://127.0.0.1:5000`。打开页面、保存设置不会连接 Telegram；只有点击“开始”才连接。正式运行时数据固定在 `%LOCALAPPDATA%\BeWaterTG`，与程序目录分离。
+启动后，在浏览器打开 `http://127.0.0.1:5000`。打开页面或保存设置都不会连接 Telegram，只有点“开始”才会连接。正式运行时，数据保存在 `%LOCALAPPDATA%\BeWaterTG`，不放在程序目录里。
 
-不要同时运行新旧两版：正式入口共用 Windows 应用互斥体，后台另有账号/数据库锁。
+先退出正在运行的版本，再启动另一版。新旧版的正式入口共用 Windows 应用互斥体，后台还会按账号与数据库的组合加锁。
 
 ## 测试
 
-新版测试全匿名：`tests/conftest.py` 把 `LOCALAPPDATA` 指向临时目录，并拦截真实 socket；Telegram 使用 fake 适配器。
+新版测试不用真实账号：`tests/conftest.py` 把 `LOCALAPPDATA` 指向临时目录，拦截真实网络连接；Telegram 由测试替身模拟。
 
 在仓库根目录执行：
 
@@ -66,7 +66,7 @@ uv run --project rewrite --frozen --group runtime python rewrite/main.py
 uv run --project rewrite --all-groups pytest -c rewrite/pytest.ini rewrite/tests -q
 ```
 
-旧版测试不在本目录，且存在默认相对路径写库风险；需要在干净克隆或不含真实运行数据的源码副本中单独执行。
+旧版测试不在本目录。因为它会按默认相对路径写库，只能在干净克隆或不含真实运行数据的源码副本里单独跑。
 
 `compare.py` 会同时导入新旧实现，只适合在保留旧版源码和根项目依赖的仓库里跑：
 
@@ -74,7 +74,7 @@ uv run --project rewrite --all-groups pytest -c rewrite/pytest.ini rewrite/tests
 uv run --all-groups python rewrite/compare.py
 ```
 
-它输出的是几个同口径缺陷反例，不是性能、成熟度或全部功能的基准。
+脚本用同样的缺陷用例对照新旧版结果，不能用来评估性能、成熟度或完整功能。
 
 ## 构建 Windows 包
 
@@ -82,23 +82,23 @@ uv run --all-groups python rewrite/compare.py
 uv run --project rewrite --frozen --all-groups python rewrite/build.py
 ```
 
-构建器只在 Windows 运行，使用 PyInstaller `--onedir`，收集 `templates/`、`static/`、`messages.txt`、`settings.example.json`，随后真实启动 EXE 做隔离冒烟：健康检查（`version` 为 `2.0.0`）、静态资源、第二实例退出、不创建 Telegram session、退出后释放端口。最后生成完整目录、ZIP 和 `SHA256SUMS.txt`。
+构建脚本只能在 Windows 上运行。它用 PyInstaller `--onedir` 打包 `templates/`、`static/`、`messages.txt` 和 `settings.example.json`，再用隔离的数据目录启动 EXE。冒烟测试确认健康接口返回的 `version` 为 `2.0.0`、静态资源能加载、第二个实例会退出、没有创建 Telegram session、退出后端口释放。最后生成完整目录、ZIP 和 `SHA256SUMS.txt`。
 
-输出在仓库内私有目录 `.hermes/rewrite/release/`。该目录可能同时存放旧版回退资料和本机验证数据，**不要整体上传或提交**；发布只取审计过的 `BeWaterTG-win64.zip` 与 `SHA256SUMS.txt`。
+构建产物放在仓库内的私有目录 `.hermes/rewrite/release/`。里面可能还有旧版回退资料和本机验证数据，**不要上传或提交整个目录**。对外发布只用审计过的 `BeWaterTG-win64.zip` 和 `SHA256SUMS.txt`。
 
 ## 发布流程
 
-推送 `v2.*` 标签会触发 `.github/workflows/windows-release-verify.yml`：在 Windows/Python 3.11 上运行旧版与新版测试、构建新版包并上传为预发布草稿，由维护者核验后再公开。具体步骤和条件以工作流文件为准；CI 结果不代表真实 Telegram/AI 或生产迁移已验收。
+推送 `v2.*` 标签后，`.github/workflows/windows-release-verify.yml` 会在 Windows 和 Python 3.11 下运行新旧版测试，构建新版包并上传到预发布草稿。维护者下载并核验后再公开。具体步骤和条件以工作流文件为准。CI 通过不等于真实 Telegram/AI 动作或生产数据迁移通过验收。
 
 ## 数据与迁移
 
-- 新版配置写 `config/settings.json`；旧 `config/.env` 只作首次导入来源，不覆盖、不删除。
-- 旧库继续使用 `state/be_water.db`：旧表保留，新增 `bw_` 表；旧授权群需要重新确认许可。
-- 旧自定义数据库路径可能阻断启动，需要人工把旧库复制到固定位置；新版不会自动搬完全部旧状态，也不会生成整目录备份。
-- 降级不能拿升级后的库覆盖旧备份；升级前先停止任务、退出后台并复制整个运行目录。
+- 保存新版配置只写 `config/settings.json`。旧 `config/.env` 可用来导入初始配置，保存时不会覆盖或删除它。
+- 新版继续使用固定位置的 `state/be_water.db`，在同一个库里新增 `bw_` 表并保留旧表。旧授权群的许可需要重新确认。
+- 如果旧版改过数据库路径，新版可能阻断启动。遇到阻断，按根目录 README 的步骤把旧库手动复制到固定位置。新版不会自动搬完所有旧状态，也不会替你备份整个运行目录。
+- 升级前先停止任务、退出后台，再复制整个运行目录做备份。降级时不要用升级后的库覆盖旧备份。
 
 完整步骤、备份和风险说明见[根目录 README](../README.md)的“从旧版升级”“备份与恢复”。
 
 ## 文档边界
 
-`docs/rewrite/` 下的验收记录是历史证据，不是本次 RC 的发布承诺，也不替代真实账号、真实 AI 和生产迁移验证。
+`docs/rewrite/` 下的验收记录只说明当时验证了什么，不代表本次 RC 的发布承诺。不能拿这些记录代替真实账号、真实 AI 和生产数据迁移的验证。

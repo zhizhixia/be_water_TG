@@ -21,7 +21,7 @@ from bewater.policy import classify
 
 
 class Messages:
-    """共享及每群消息库，兼容旧逗号格式并明确转换。"""
+    """读写共享和群组消息库；旧格式按逗号读取，保存时改用每行一条。"""
 
     def __init__(self, paths: Paths) -> None:
         """仅保存可信根。"""
@@ -37,7 +37,7 @@ class Messages:
         return name
 
     def load(self, name: str) -> dict[str, object]:
-        """安全读取；未创建的新文件返回明确空状态。"""
+        """读取消息并整理为按行显示的文本；文件不存在时版本号为 `missing`。"""
         name = self.name(name)
         try:
             loaded = message_paths.read_message_text(name, self.paths)
@@ -64,9 +64,11 @@ class Messages:
         }
 
     def choose(self, name: str, recent: list[str], randint) -> str | None:
-        """只从未重复的有效消息里选择，空库不返回伪造文案。"""
-        values = [line for line in self.load(name)["text"].splitlines() if line not in recent]
-        return values[randint(0, len(values) - 1)] if values else None
+        """排除近期发过的文本后随机选一条；文件内的重复行仍各算一条。"""
+        candidates = [line for line in self.load(name)["text"].splitlines() if line not in recent]
+        if not candidates:
+            return None
+        return candidates[randint(0, len(candidates) - 1)]
 
     def save(self, name: str, text: str, revision: str) -> dict[str, object]:
         """持有父目录保护再原子替换，不跟随链接或硬链接。"""
